@@ -74,3 +74,24 @@ def summarize_guides(hits, guide_ids: List[str], max_mismatches: int) -> List[Di
         row["specificity"] = round(guide_specificity(off), 2)
         rows.append(row)
     return rows
+def classify_mismatches(mm_positions: Sequence[int]) -> Dict[str, int]:
+    """Count PAM-proximal seed and distal mismatches.
+
+    Positions 1-10: distal region.
+    Positions 11-20: PAM-proximal seed region.
+    """
+    if any(
+        not isinstance(p, int) or isinstance(p, bool) or p < 1 or p > 20
+        for p in mm_positions
+    ):
+        raise ValueError(
+            "Mismatch positions must be integers between 1 and 20."
+        )
+
+    seed = sum(1 for p in mm_positions if p >= 11)
+    distal = sum(1 for p in mm_positions if p <= 10)
+
+    return {
+        "seed_mismatches": seed,
+        "distal_mismatches": distal,
+    }

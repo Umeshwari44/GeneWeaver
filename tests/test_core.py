@@ -7,7 +7,11 @@ from geneweaver.encoding import (decode, encode, pam_masks, reverse_complement,
 from geneweaver.engine import OffTargetSearcher
 from geneweaver.io import read_fasta, read_guides, write_fasta, write_hits_csv
 from geneweaver.naive import naive_search
-from geneweaver.scoring import guide_specificity, mit_off_target_score
+from geneweaver.scoring import (
+    classify_mismatches,
+    guide_specificity,
+    mit_off_target_score,
+)
 from geneweaver.synthetic import generate_dataset, recall
 
 CPU = get_backend(prefer_gpu=False)
@@ -49,7 +53,30 @@ def test_specificity():
     assert guide_specificity([]) == 100.0
     assert guide_specificity([100.0]) == 50.0
 
+def test_classify_mismatches():
+    result = classify_mismatches([2, 8, 15, 19])
 
+    assert result["seed_mismatches"] == 2
+    assert result["distal_mismatches"] == 2
+
+
+def test_classify_mismatches_all_seed():
+    result = classify_mismatches([11, 15, 20])
+
+    assert result["seed_mismatches"] == 3
+    assert result["distal_mismatches"] == 0
+
+
+def test_classify_mismatches_all_distal():
+    result = classify_mismatches([1, 5, 10])
+
+    assert result["seed_mismatches"] == 0
+    assert result["distal_mismatches"] == 3
+
+
+def test_classify_mismatches_invalid_position():
+    with pytest.raises(ValueError):
+        classify_mismatches([0, 21])
 # ------------------------------------------------------------------ engine
 def test_exact_match_both_strands():
     guide = "GACGTCAGTACGTTAGCCAT"

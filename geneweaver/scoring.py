@@ -95,3 +95,28 @@ def classify_mismatches(mm_positions: Sequence[int]) -> Dict[str, int]:
         "seed_mismatches": seed,
         "distal_mismatches": distal,
     }
+
+
+def pam_proximity_score(mm_positions: Sequence[int]) -> float:
+    """Experimental PAM-proximity score in [0, 100].
+
+    Positions 1-10: distal (penalty 1).
+    Positions 11-15: seed (penalty 2).
+    Positions 16-20: PAM-proximal (penalty 3).
+
+    This is a project heuristic, not a validated biological model.
+    """
+    if any(
+        not isinstance(p, int) or isinstance(p, bool) or p < 1 or p > 20
+        for p in mm_positions
+    ):
+        raise ValueError(
+            "Mismatch positions must be integers between 1 and 20."
+        )
+
+    penalty = sum(
+        1 if p <= 10 else 2 if p <= 15 else 3
+        for p in mm_positions
+    )
+
+    return round(max(0.0, 100.0 - penalty * 10.0), 2)

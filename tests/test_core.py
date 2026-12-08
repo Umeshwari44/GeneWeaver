@@ -11,6 +11,7 @@ from geneweaver.scoring import (
     classify_mismatches,
     guide_specificity,
     mit_off_target_score,
+    pam_proximity_score,
 )
 from geneweaver.synthetic import generate_dataset, recall
 
@@ -52,6 +53,23 @@ def test_mit_score_perfect_and_monotonic():
 def test_specificity():
     assert guide_specificity([]) == 100.0
     assert guide_specificity([100.0]) == 50.0
+
+def test_pam_proximity_score_perfect_match():
+    assert pam_proximity_score([]) == 100.0
+
+
+def test_pam_proximity_score_distal_mismatch():
+    assert pam_proximity_score([5]) == 90.0
+
+
+def test_pam_proximity_score_seed_and_pam_regions():
+    assert pam_proximity_score([12]) == 80.0
+    assert pam_proximity_score([18]) == 70.0
+
+
+def test_pam_proximity_score_invalid_position():
+    with pytest.raises(ValueError):
+        pam_proximity_score([21])
 
 def test_classify_mismatches():
     result = classify_mismatches([2, 8, 15, 19])
@@ -211,3 +229,5 @@ def test_mit_off_target_score_invalid_low_position():
 def test_mit_off_target_score_invalid_high_position():
     with pytest.raises(ValueError):
         mit_off_target_score([21])
+
+

@@ -24,7 +24,7 @@ import numpy as np
 from .backend import Backend, get_backend
 from .encoding import decode, encode, pam_masks, reverse_complement_encoded
 from .io import read_fasta
-from .scoring import mit_off_target_score
+from .scoring import mit_off_target_score, pam_proximity_score
 
 GUIDE_LEN = 20
 
@@ -42,6 +42,7 @@ class Hit:
     site_seq: str         # target as read 5'->3' in guide orientation; mismatches lowercase
     pam: str
     score: float          # MIT off-target score (100 = perfect match)
+    pam_score: float      # Experimental PAM-proximity score (0-100)
 
 
 class OffTargetSearcher:
@@ -154,5 +155,8 @@ class OffTargetSearcher:
                 mm_positions=mm_pos, site_seq=marked,
                 pam=decode(enc_host[i + GUIDE_LEN: i + GUIDE_LEN + self.pam_len]),
                 score=mit_off_target_score(mm_pos),
+                pam_score=pam_proximity_score(mm_pos),
             ))
         return out
+
+

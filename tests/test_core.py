@@ -101,11 +101,16 @@ def test_exact_match_both_strands():
     fwd = "TTT" + guide + "AGG" + "CCC"
     rev = "TTT" + reverse_complement(guide + "TGG") + "CCC"
     s = OffTargetSearcher({"g": guide}, max_mismatches=0, backend=CPU)
+
     h = s.search_sequence("c", fwd)
     assert [(x.start, x.strand, x.mismatches, x.pam) for x in h] == [(4, "+", 0, "AGG")]
+    assert h[0].score == 100.0
+    assert h[0].pam_score == 100.0
+
     h = s.search_sequence("c", rev)
     assert [(x.start, x.strand, x.mismatches, x.pam) for x in h] == [(7, "-", 0, "TGG")]
-
+    assert h[0].score == 100.0
+    assert h[0].pam_score == 100.0
 
 def test_no_pam_no_hit():
     guide = "GACGTCAGTACGTTAGCCAT"

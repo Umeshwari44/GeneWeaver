@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "GPU-accelerated CRISPR alignment (off-target search) engine"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["numpy>=1.24", "biopython>=1.88", "dask[distributed]>=2026.11.0"]
+dependencies = ["numpy>=1.24", "numba>=0.68.1", "biopython>=1.88", "dask[distributed]>=2026.11.0"]
 
 [project.optional-dependencies]
 gpu = ["cupy-cuda12x"]
@@ -22,3 +22,4 @@ include = ["geneweaver*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+

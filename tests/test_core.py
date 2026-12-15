@@ -209,10 +209,16 @@ def test_write_hits_csv(tmp_path):
     hits = OffTargetSearcher({"g": guide}, backend=CPU).search_sequence("c", guide + "AGG")
     out = tmp_path / "h.csv"
     write_hits_csv(str(out), hits)
-    lines = out.read_text().splitlines()
-    assert lines[0].startswith("guide_id,guide_seq,contig")
-    assert len(lines) == 2
 
+    lines = out.read_text().splitlines()
+    header = lines[0].split(",")
+    row = lines[1].split(",")
+
+    assert lines[0].startswith("guide_id,guide_seq,contig")
+    assert "score" in header
+    assert "pam_score" in header
+    assert len(row) == len(header) == 12
+    assert float(row[header.index("pam_score")]) == 100.000
 
 # --------------------------------------------------------------------- cli
 def test_cli_end_to_end(tmp_path, capsys):

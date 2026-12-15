@@ -7,7 +7,7 @@ from typing import Dict, Iterator, Tuple
 
 HIT_COLUMNS = [
     "guide_id", "guide_seq", "contig", "start", "end", "strand",
-    "mismatches", "mismatch_positions", "site_seq", "pam", "score",
+    "mismatches", "mismatch_positions", "site_seq", "pam", "score", "pam_score",
 ]
 
 
@@ -94,5 +94,6 @@ def write_hits_csv(path: str, hits) -> None:
             w.writerow([
                 h.guide_id, h.guide_seq, h.contig, h.start, h.end, h.strand,
                 h.mismatches, ";".join(map(str, h.mm_positions)) or "-",
-                h.site_seq, h.pam, f"{h.score:.3f}",
+                h.site_seq, h.pam, f"{h.score:.3f}", f"{h.pam_score:.3f}",
             ])
+

@@ -1,108 +1,217 @@
-# GeneWeaver: GPU-Accelerated CRISPR Alignment Engine
+﻿# GeneWeaver: GPU-Accelerated CRISPR Alignment Engine
 
-GeneWeaver finds every place in a genome where a CRISPR guide RNA could bind and cut
-(its **on-target** and **off-target** sites), allowing mismatches, on both DNA strands,
-and scores how risky each site is. The heavy part of the search is turned into a
-single matrix multiplication, so it runs on a **GPU** (via CuPy) when one is available
-and falls back automatically to NumPy on CPU.
+GeneWeaver is a CRISPR off-target alignment engine that searches genome sequences for potential guide RNA binding sites. It scans both DNA strands, supports configurable PAM sequences and mismatches, and calculates off-target scores.
+
+The main alignment engine uses vectorized NumPy operations and can use CuPy when a compatible NVIDIA GPU is available. The project also includes a Numba CUDA mismatch kernel and Dask-based distributed processing.
 
 ## Features
 
-- Scans both strands of every contig in a (multi-)FASTA genome (`.fa`, `.fasta`, `.gz`)
-- Configurable PAM with IUPAC letters (default `NGG` for SpCas9; try `NAG`, `NNGRRT`, ...)
-- Up to N mismatches (default 4); `N` bases in the genome count as mismatches
-- Reports coordinates, strand, mismatch positions, PAM, and the MIT off-target score
-- Per-guide specificity summary
-- GPU acceleration with automatic CPU fallback
-- Verified against a brute-force reference implementation; 21 automated tests
+- Scans both strands of multi-contig FASTA genomes.
+- Supports `.fa`, `.fasta`, and `.gz` FASTA files.
+- Configurable PAM sequences using IUPAC nucleotide codes (default: `NGG`).
+- Configurable maximum mismatch count (default: 4).
+- Treats ambiguous `N` bases in the genome as mismatches.
+- Reports genomic coordinates, strand, mismatch positions, and PAM.
+- Calculates MIT off-target scores.
+- Includes an experimental PAM-proximity score (0–100).
+- Provides guide-specificity scoring.
+- Supports NumPy CPU processing and optional CuPy GPU acceleration.
+- Includes a Numba CUDA mismatch-counting kernel.
+- Includes Dask-based distributed processing.
+- Includes BioPython-based FASTA processing.
+- Provides synthetic data generation and an end-to-end demo.
 
-## Install
+## Installation
+
+Python 3.10 or later is required.
+
+Create and activate a virtual environment:
 
 ```bash
-python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -r requirements.txt                        # numpy (+ pytest)
-pip install -e .                                       # optional: gives the `geneweaver` command
+python -m venv .venv
 ```
 
-**Optional GPU support** (needs an NVIDIA GPU + CUDA). Pick the CuPy wheel matching your CUDA:
+Windows PowerShell:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+Install dependencies:
 
 ```bash
-pip install cupy-cuda12x     # CUDA 12.x   (use cupy-cuda11x for CUDA 11.x)
-python -m geneweaver info    # should print: Compute backend: GPU (CuPy) - <your GPU>
+python -m pip install -r requirements.txt
+python -m pip install -e .
 ```
 
-No GPU on your laptop? Use a free **Google Colab** GPU runtime
-(Runtime -> Change runtime type -> T4 GPU), upload the folder, and run the same commands.
+## GPU and CPU support
+
+GeneWeaver uses NumPy as its CPU backend and can use CuPy when a compatible NVIDIA GPU and CUDA environment are available.
+
+Optional CuPy installation (choose the wheel matching your CUDA version):
+
+```bash
+pip install cupy-cuda12x
+```
+
+Check the selected backend:
+
+```bash
+python -m geneweaver info
+```
+
+To force CPU execution:
+
+```bash
+python -m geneweaver info --cpu
+```
+
+The project also contains a separate Numba CUDA mismatch kernel. CUDA simulator mode can be used for testing without physical NVIDIA GPU hardware:
+
+```powershell
+$env:NUMBA_ENABLE_CUDASIM="1"
+python -m pytest -v
+```
+
+CUDA simulator results do not represent physical GPU performance.
 
 ## Quick start
 
+Run the end-to-end synthetic demonstration:
+
 ```bash
-python -m geneweaver demo                                   # synthetic data + recall check
-python -m geneweaver generate-data --out-dir data           # sample genome, guides, ground truth
-python -m geneweaver search \
-    --genome data/sample_genome.fa \
-    --guides data/sample_guides.txt \
-    --max-mismatches 4 --pam NGG --out results/hits.csv
+python -m geneweaver demo
 ```
 
-Guide file format (one per line, 20 nt, no PAM; `#` = comment):
+Generate a synthetic genome and guide files:
 
+```bash
+python -m geneweaver generate-data --out-dir data
 ```
+
+Search a genome:
+
+```bash
+python -m geneweaver search --genome data/sample_genome.fa --guides data/sample_guides.txt --pam NGG --max-mismatches 4 --out results/hits.csv
+```
+
+### Command-line commands
+
+| Command | Description |
+|---|---|
+| `info` | Displays the selected compute backend. |
+| `search` | Searches a genome FASTA for guide binding sites. |
+| `generate-data` | Generates synthetic genome data with planted sites. |
+| `demo` | Runs a synthetic end-to-end search and recall check. |
+
+### Search options
+
+- `--genome`: Input genome FASTA file (required).
+- `--guides`: Guide list or FASTA file (required).
+- `--pam`: PAM sequence; default is `NGG`.
+- `--max-mismatches`: Maximum allowed mismatches; default is 4.
+- `--out`: Output CSV path.
+- `--cpu`: Force CPU execution.
+- `--fp16`: Use float16 matrix multiplication where supported.
+
+### Guide file format
+
+A guide list can contain a guide name followed by a tab and its 20-nucleotide sequence:
+
+```text
 guide1    AGCGCTATGGGATTGTAAAT
 guide2    GACGTCAGTACGTTAGCCAT
 ```
 
-Output `results/hits.csv` columns: `guide_id, guide_seq, contig, start, end, strand,
-mismatches, mismatch_positions, site_seq, pam, score` (mismatched bases appear in
-lowercase in `site_seq`; positions count from the 5' end of the guide).
+FASTA-format guide files are also supported.
 
-Python API:
+## Scoring
+
+GeneWeaver reports two scores:
+
+- **MIT off-target score:** Uses mismatch-position weighting to estimate potential off-target activity.
+- **PAM-proximity score:** An experimental heuristic that assigns penalties according to mismatch position relative to the PAM.
+
+The PAM-proximity score is experimental and should not be interpreted as a clinically validated prediction model.
+
+## CSV output
+
+The search results are written to CSV.
+
+Output columns:
+
+`guide_id, guide_seq, contig, start, end, strand, mismatches, mismatch_positions, site_seq, pam, score, pam_score`
+
+The output includes genomic coordinates, mismatch information, the identified PAM, the MIT score, and the experimental PAM-proximity score.
+
+## Python API
 
 ```python
 from geneweaver import OffTargetSearcher
-searcher = OffTargetSearcher({"g1": "AGCGCTATGGGATTGTAAAT"}, pam="NGG", max_mismatches=4)
+
+searcher = OffTargetSearcher(
+    {"g1": "AGCGCTATGGGATTGTAAAT"},
+    pam="NGG",
+    max_mismatches=4
+)
+
 hits = searcher.search_fasta("genome.fa")
 ```
 
-## Tests and benchmark
+## Tests
+
+Run the complete test suite:
 
 ```bash
-python -m pytest -q                      # 21 tests
-python benchmarks/benchmark.py           # writes results/benchmark.md
+python -m pytest -v
 ```
 
-## Project layout
+The current test suite contains 59 tests. CUDA-related tests can be run with the Numba CUDA simulator enabled:
 
+```powershell
+$env:NUMBA_ENABLE_CUDASIM="1"
+python -m pytest -v
 ```
+
+## Project structure
+
+```text
 geneweaver/
-  backend.py     GPU (CuPy) / CPU (NumPy) selection
-  encoding.py    DNA <-> integers, reverse complement, PAM masks
-  engine.py      the alignment engine (PAM scan + one-hot matmul)
-  scoring.py     MIT off-target score and guide specificity
-  io.py          FASTA / guide reading, CSV writing
-  naive.py       slow reference implementation (for tests & benchmark)
-  synthetic.py   synthetic genome with planted sites (ground truth)
-  cli.py         command-line interface
-tests/           pytest suite
-benchmarks/      benchmark script
-data/            sample genome, guides and planted ground truth
-results/         example outputs (hits.csv, benchmark.md)
-docs/EXPLANATION.md   full explanation of the project, code, and how to present it
+    backend.py
+    biopython_pipeline.py
+    cli.py
+    cuda_engine.py
+    dask_engine.py
+    encoding.py
+    engine.py
+    io.py
+    naive.py
+    scoring.py
+    synthetic.py
+
+tests/
+    test_biopython_pipeline.py
+    test_core.py
+    test_cuda_engine.py
+    test_dask_engine.py
+
+benchmarks/
+data/
+docs/
+results/
+README.md
+requirements.txt
+pyproject.toml
 ```
-
-## How it works (30 seconds)
-
-1. Find every position followed by a valid PAM (vectorised).
-2. Collect the 20 bases before each PAM into a matrix and one-hot encode it (n x 80).
-3. Multiply by the one-hot guides (80 x G): each entry is the number of matching bases.
-4. mismatches = 20 - matches; keep entries <= the limit.
-5. Reverse-strand sites: repeat on the reverse complement and map coordinates back.
 
 ## Limitations
 
-- Substitution mismatches only (no DNA/RNA bulges / indels).
-- The sample genome is synthetic; for real work download a genome (e.g. human GRCh38)
-  as FASTA. Whole-contig sequences are held in memory (largest human chromosome ~250 MB).
-- GPU path is implemented with CuPy but has not been benchmarked on a physical GPU in
-  the development environment; CPU results are measured and verified.
-- The MIT score weights come from Hsu et al. 2013; newer models (CFD, CRISPRoff) exist.
+- The alignment currently supports substitution mismatches, not DNA/RNA bulges or insertions and deletions.
+- The synthetic dataset is intended for testing and demonstration, not biological validation.
+- Whole-contig processing can require substantial memory for large genomes.
+- Physical NVIDIA GPU execution and performance have not been verified in the development environment.
+- The PAM-proximity score is an experimental heuristic, not a validated biological scoring model.
+
+## Project objective
+
+GeneWeaver demonstrates CRISPR off-target alignment using vectorized sequence processing, CPU/GPU backend selection, CUDA kernel development, distributed processing, and mismatch-based scoring.

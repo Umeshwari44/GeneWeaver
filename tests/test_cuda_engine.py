@@ -188,4 +188,17 @@ def test_shared_memory_rejects_non_20_base_sequences():
 
     with pytest.raises(ValueError, match="20-base"):
         count_mismatches_matrix_shared(guides, sites)
+def test_shared_memory_multiple_cuda_blocks():
+    guides = np.zeros((1, 20), dtype=np.uint8)
+    sites = np.zeros((129, 20), dtype=np.uint8)
+
+    # Add one mismatch in the final candidate (second CUDA block).
+    sites[128, 5] = 1
+
+    result = count_mismatches_matrix_shared(guides, sites)
+
+    assert result.shape == (1, 129)
+    assert np.all(result[0, :128] == 0)
+    assert result[0, 128] == 1
+
 

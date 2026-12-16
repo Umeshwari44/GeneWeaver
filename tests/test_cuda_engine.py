@@ -1,9 +1,11 @@
 import numpy as np
 import pytest
 
-from geneweaver.cuda_engine import count_mismatches, count_mismatches_matrix
-
-
+from geneweaver.cuda_engine import (
+    count_mismatches,
+    count_mismatches_matrix,
+    count_mismatches_matrix_shared,
+)
 def test_count_mismatches():
     guides = np.array(
         [[0, 1, 2, 3], [0, 0, 0, 0]],
@@ -138,4 +140,52 @@ def test_count_mismatches_matrix_different_lengths():
 
     with pytest.raises(ValueError, match="same sequence length"):
         count_mismatches_matrix(guides, sites)
+def test_shared_memory_matches_original_matrix():
+    guides = np.array(
+        [
+            [0, 1, 2, 3] * 5,
+            [3, 2, 1, 0] * 5,
+        ],
+        dtype=np.uint8,
+    )
+
+    sites = np.array(
+        [
+            [0, 1, 2, 3] * 5,
+            [3, 2, 1, 0] * 5,
+            [0, 0, 0, 0] * 5,
+        ],
+        dtype=np.uint8,
+    )
+
+    expected = count_mismatches_matrix(guides, sites)
+    actual = count_mismatches_matrix_shared(guides, sites)
+
+    np.testing.assert_array_equal(actual, expected)
+
+
+def test_shared_memory_empty_guides():
+    guides = np.empty((0, 20), dtype=np.uint8)
+    sites = np.zeros((2, 20), dtype=np.uint8)
+
+    result = count_mismatches_matrix_shared(guides, sites)
+
+    assert result.shape == (0, 2)
+
+
+def test_shared_memory_empty_sites():
+    guides = np.zeros((2, 20), dtype=np.uint8)
+    sites = np.empty((0, 20), dtype=np.uint8)
+
+    result = count_mismatches_matrix_shared(guides, sites)
+
+    assert result.shape == (2, 0)
+
+
+def test_shared_memory_rejects_non_20_base_sequences():
+    guides = np.zeros((2, 10), dtype=np.uint8)
+    sites = np.zeros((3, 10), dtype=np.uint8)
+
+    with pytest.raises(ValueError, match="20-base"):
+        count_mismatches_matrix_shared(guides, sites)
 

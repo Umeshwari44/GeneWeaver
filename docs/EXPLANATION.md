@@ -1,157 +1,345 @@
-# GeneWeaver: Full Explanation
+﻿# GeneWeaver: Full Technical Explanation
 
-## 0. A note on "Assignment 1"
+## 1. Project Overview
 
-Only the Assignment 2 letter was shared with me, so I could not see your first
-assignment. This repository is built purely from the Assignment 2 letter
-("GeneWeaver": GPU-Accelerated CRISPR Alignment Engine). If Assignment 1 defined
-specific requirements, file names, or a dataset, tell me and I will adapt the code.
+GeneWeaver is a CRISPR-Cas9 off-target search engine. It scans DNA sequences to identify locations that match a guide RNA, including locations with a limited number of mismatches.
 
-## 1. The biology in plain words
+The project focuses on efficient genome searching using NumPy array operations, optional CuPy GPU acceleration, Numba CUDA kernels, and Dask distributed processing.
 
-- **DNA** is a long string over the letters A, C, G, T.
-- **CRISPR-Cas9** is a molecular "scissors" that cuts DNA at a chosen place. You steer it
-  with a **guide RNA**: a 20-letter sequence. Cas9 cuts where the DNA matches the guide
-  **and** is immediately followed by a short signal called the **PAM** (for the common
-  SpCas9 enzyme the PAM is `NGG`, where N = any base).
-- Problem: Cas9 sometimes also cuts places that *almost* match the guide (a few letters
-  differ = **mismatches**). These are **off-target** sites and can damage genes by mistake.
-- So before using a guide, scientists search the whole genome for every on-target and
-  near-match site. A human genome has 3 billion letters, so this must be fast. That is
-  the job of this project: **alignment** (matching with mismatches) made fast with a **GPU**.
+## 2. Biological Background
 
-DNA has two strands. The second strand is the *reverse complement* of the first
-(reverse the string, swap A<->T, C<->G). A guide can bind on either, so we search both.
+- CRISPR-Cas9 is a gene-editing system that can cut DNA at a selected location.
+- A guide RNA (gRNA) directs Cas9 to a matching DNA sequence.
+- The common SpCas9 system uses a PAM sequence called NGG, where N represents any nucleotide.
+- Sometimes Cas9 may also recognize similar DNA sequences containing mismatches. These are called off-target sites.
+- GeneWeaver searches a genome for potential target and off-target locations.
 
-## 2. The algorithm
+## 3. Main Search Algorithm
 
-Naive approach: for every position in the genome, compare 20 letters with every guide.
-That is `genome_length x guides x 20` comparisons in slow Python loops.
+The main search engine is implemented in `geneweaver/engine.py`.
 
-GeneWeaver's approach:
+### Step 1: DNA Encoding
 
-1. **Encode** DNA as numbers: A=0, C=1, G=2, T=3, N/other=4. (`encoding.py`)
-2. **PAM scan.** A position is only a candidate if the 3 bases after the 20-mer match
-   `NGG`. Done for the whole chromosome at once with boolean array operations. This
-   removes ~7/8 of all positions immediately. (`engine.py`, step 1)
-3. **Gather.** Build a matrix `windows` of shape `(n_sites, 20)`: the 20 bases in front
-   of each PAM.
-4. **One-hot encode.** Each base becomes 4 numbers, e.g. G -> `[0,0,1,0]`, so each
-   window becomes a row of 80 zeros/ones; each guide becomes a column of an
-   `(80, n_guides)` matrix. An `N` becomes all zeros (so it never matches).
-5. **Matrix multiplication.** `windows_onehot @ guides_onehot` gives, for every
-   (site, guide) pair, the **number of matching letters** (each matching position adds 1).
-   `mismatches = 20 - matches`. One matmul compares *all* sites with *all* guides.
-6. **Filter** to `mismatches <= max_mismatches`, then compute coordinates, mismatch
-   positions and the score for the few survivors.
-7. **Reverse strand:** repeat on the reverse complement and convert coordinates back.
+DNA bases are represented numerically:
 
-**Why GPU?** Step 5 is a big dense matrix product, the operation GPUs are built for
-(thousands of cores, tensor cores). The code uses `xp = cupy` or `numpy` through the
-same API, so one code path serves both. If CuPy or a CUDA GPU is missing, it silently
-uses NumPy.
+- A = 0
+- C = 1
+- G = 2
+- T = 3
+- N or other ambiguous bases = 4
 
-**Memory control:** sites are processed in chunks (`chunk_sites`, `matrix_budget`) so
-the `(sites x guides)` result matrix never gets too large.
+This encoding is implemented in `encoding.py`.
 
-## 3. Scoring
+### Step 2: PAM Scanning
 
-For each hit, the **MIT off-target score** (Hsu et al. 2013) is computed from the
-mismatch positions: mismatches near the PAM (positions 13-20, the "seed") are weighted
-much more heavily because Cas9 is less tolerant there. Perfect match = 100, and the
-score drops with more mismatches and with mismatches close together near the PAM.
-The per-guide **specificity** = `10000 / (100 + sum of off-target scores)`; 100 means
-the guide has no off-targets within the mismatch limit.
+The engine identifies candidate DNA locations followed by a valid PAM sequence.
 
-## 4. File-by-file
+For the default NGG PAM, the last two bases must be G and G, while the first base can be any nucleotide.
 
-| File | What it does |
+This reduces the number of locations that need further comparison.
+
+### Step 3: Candidate Extraction
+
+The engine extracts the 20-nucleotide protospacer sequence preceding each PAM.
+
+These candidate sequences are processed together using NumPy or CuPy arrays.
+
+### Step 4: One-Hot Encoding
+
+Each nucleotide is converted into a four-element representation.
+
+For example:
+
+- A = [1, 0, 0, 0]
+- C = [0, 1, 0, 0]
+- G = [0, 0, 1, 0]
+- T = [0, 0, 0, 1]
+
+Each 20-base sequence is represented using 80 values.
+
+Unknown bases are represented by zeros and therefore count as mismatches during comparison.
+
+### Step 5: Matrix Multiplication
+
+The engine uses matrix multiplication to compare multiple candidate sites against multiple guide sequences.
+
+This reduces the need for individual Python loops and makes large batches of comparisons efficient.
+
+The mismatch count is calculated for each candidate-guide pair. Candidates exceeding the configured mismatch limit are filtered out.
+
+### Step 6: Reverse-Strand Searching
+
+The engine also searches the reverse complement of each DNA contig.
+
+The resulting coordinates are mapped back to the original genome so that hits can be reported with their correct strand and positions.
+
+### Step 7: Memory Management
+
+The engine processes candidate sites in chunks to control memory usage.
+
+The `chunk_sites` and `matrix_budget` settings help limit the size of intermediate comparison matrices.
+
+## 4. Compute Backend
+
+The backend is implemented in `geneweaver/backend.py`.
+
+GeneWeaver supports:
+
+- **NumPy:** CPU-based array processing.
+- **CuPy:** GPU-based array processing when a compatible CUDA device is available.
+
+The backend automatically checks for GPU availability. If a compatible GPU is unavailable, it falls back to NumPy on the CPU.
+
+The main search engine uses the shared NumPy/CuPy array interface.
+
+## 5. Scoring System
+
+GeneWeaver includes two scoring approaches.
+
+### MIT Off-Target Score
+
+The MIT off-target scoring method estimates the potential importance of mismatches based on their positions in the guide sequence.
+
+The implementation is in `geneweaver/scoring.py`.
+
+- A perfect match receives a score of 100.
+- Mismatches reduce the score.
+- Mismatch positions and distances between mismatches influence the result.
+
+The MIT weights account for positional differences across the 20-nucleotide guide sequence.
+
+### Guide Specificity
+
+Guide specificity is calculated using:
+
+`10000 / (100 + sum of off-target scores)`
+
+A higher specificity score indicates fewer or less significant predicted off-target matches within the configured mismatch limit.
+
+### Mismatch Classification
+
+GeneWeaver also classifies mismatch positions into two regions:
+
+- Distal region: positions 1–10.
+- Seed region: positions 11–20.
+
+This is the project's coarse mismatch classification.
+
+### Experimental PAM Proximity Score
+
+GeneWeaver includes an additional experimental score called `pam_proximity_score`.
+
+It applies different penalties according to mismatch location:
+
+- Positions 1–10: penalty of 1.
+- Positions 11–15: penalty of 2.
+- Positions 16–20: penalty of 3.
+
+The score is calculated using:
+
+`max(0, 100 - 10 × total penalty)`
+
+This is a project-specific heuristic, not a validated biological prediction model. It is included as an experimental feature.
+
+The resulting `pam_score` is also included in the CSV output.
+
+## 6. Project File Structure
+
+| File | Purpose |
 |---|---|
-| `geneweaver/backend.py` | Chooses CuPy (GPU) or NumPy (CPU); `to_host` copies GPU arrays back |
-| `geneweaver/encoding.py` | DNA<->numbers, reverse complement, IUPAC PAM masks |
-| `geneweaver/engine.py` | `OffTargetSearcher`: the PAM scan + matmul engine; `Hit` record |
-| `geneweaver/scoring.py` | MIT score, guide specificity, per-guide summary |
-| `geneweaver/io.py` | Read FASTA and guide files; write the hits CSV |
-| `geneweaver/naive.py` | Slow brute-force version used to prove the engine is correct |
-| `geneweaver/synthetic.py` | Builds a random genome and plants sites with known mismatches |
-| `geneweaver/cli.py` | `info`, `search`, `generate-data`, `demo` commands |
-| `tests/test_core.py` | 21 tests (encoding, PAM, scoring, both strands, N bases, vs brute force, I/O, CLI) |
-| `benchmarks/benchmark.py` | Timing comparison; writes `results/benchmark.md` |
+| `backend.py` | Selects CPU or GPU compute backend. |
+| `encoding.py` | DNA encoding, reverse complement, and PAM masks. |
+| `engine.py` | Main PAM scanning and off-target search engine. |
+| `scoring.py` | MIT scoring, specificity, mismatch classification, and PAM proximity score. |
+| `io.py` | FASTA and guide input, CSV output. |
+| `naive.py` | Brute-force reference implementation. |
+| `synthetic.py` | Generates synthetic genomes and planted target sites. |
+| `biopython_pipeline.py` | FASTA processing using BioPython. |
+| `cuda_engine.py` | Standalone Numba CUDA mismatch-comparison kernels. |
+| `dask_engine.py` | Distributed genome-processing functionality using Dask. |
+| `cli.py` | Command-line interface. |
+| `__main__.py` | Package entry point. |
 
-## 5. Results measured in development (CPU only)
+## 7. CUDA and Distributed Processing
 
-- 21/21 tests pass. On random genomes the engine returns **exactly** the same set of
-  sites as the brute-force reference (guide, contig, start, strand, mismatches).
-- Demo: 25/25 planted sites (5 guides x mismatch levels 0-4, both strands) recovered,
-  with correct mismatch positions.
-- Timing (20 guides, NGG, up to 4 mismatches, both strands, CPU/NumPy):
+### Numba CUDA
 
-| Genome size | Brute-force Python | GeneWeaver (CPU) |
-|---:|---:|---:|
+The `cuda_engine.py` module contains CUDA kernels for mismatch counting, including pairwise and all-pairs comparisons.
+
+The kernels were tested using Numba's CUDA simulator because a compatible NVIDIA CUDA device was unavailable on the development machine.
+
+Therefore, the tests demonstrate simulated kernel correctness, not real GPU performance.
+
+These standalone kernels are separate from the main NumPy/CuPy search pipeline.
+
+### Dask
+
+The `dask_engine.py` module supports distributed genome processing.
+
+It divides genome processing into chunks and distributes work across Dask workers.
+
+A local benchmark used:
+
+- Two contigs.
+- 500,000 base pairs in total.
+- 10,000-base-pair chunks.
+- Two Dask workers.
+
+The output was verified against the CPU processing output.
+
+The Dask version was slower for this small workload because worker startup and scheduling introduce overhead. Distributed processing is intended for workloads where parallelism can offset that overhead.
+
+## 8. Testing and Validation
+
+The project includes tests for the core search engine, BioPython pipeline, CUDA kernels, and Dask processing.
+
+The latest full test run completed with:
+
+**64 passed**
+
+CUDA tests were run with the CUDA simulator enabled.
+
+### Synthetic Genome Validation
+
+A synthetic genome was generated with 25 known planted target sites.
+
+The search engine recovered:
+
+- Known planted sites: 25
+- Recovered sites: 25
+- Missing sites: 0
+
+This demonstrates successful recovery of the planted synthetic sites. It does not establish biological accuracy on real genomes.
+
+## 9. Benchmark Results
+
+### Main CPU Benchmark
+
+The benchmark compares the pure-Python brute-force implementation with the main GeneWeaver CPU engine.
+
+| Genome size | Brute-force time | GeneWeaver CPU time |
+|---|---:|---:|
 | 100,000 bp | 0.30 s | 0.01 s |
-| 1,000,000 bp | not run | 0.05 s |
-| 10,000,000 bp | not run | 0.55 s |
-| 50,000,000 bp | not run | 2.53 s |
+| 1,000,000 bp | Not run | 0.05 s |
+| 10,000,000 bp | Not run | 0.55 s |
+| 50,000,000 bp | Not run | 2.53 s |
 
-Even on CPU the vectorised engine is ~50x faster than loops on the 100 kb case.
-**GPU timings are not included because no GPU was available where I built this.**
-When you run `python benchmarks/benchmark.py` on a GPU machine (e.g. Colab T4) it
-automatically adds a GPU column. Put those real numbers in your report.
+The brute-force and main engine outputs were verified as identical for the 100,000 bp comparison.
 
-## 6. Running it, step by step
+GPU timings were unavailable because the development machine did not have a compatible CUDA device.
 
-```bash
-cd geneweaver
-pip install -r requirements.txt
-python -m pytest -q                      # should say 21 passed
-python -m geneweaver demo                # quick proof it works
-python -m geneweaver search --genome data/sample_genome.fa \
-        --guides data/sample_guides.txt --out results/hits.csv
-python benchmarks/benchmark.py
-```
+### Dask Benchmark
 
-To use a **real genome** (e.g. a bacterial genome or one human chromosome), download
-a FASTA from NCBI/Ensembl/UCSC and pass it to `--genome`. Use real guides as 20-letter
-lines in a text file.
+For the 500,000 bp local workload:
 
-## 7. Putting it on GitHub (the "repository")
+- Median CPU time: 0.0053 seconds.
+- Median Dask time: 0.1996 seconds.
+- Output verification: Passed.
 
-```bash
-cd geneweaver
-git init
-git add .
-git commit -m "GeneWeaver: GPU-accelerated CRISPR alignment engine"
-# create an empty repo named geneweaver on github.com, then:
-git branch -M main
-git remote add origin https://github.com/<your-username>/geneweaver.git
-git push -u origin main
-```
+Dask overhead made it slower for this small local workload.
 
-## 8. Mapping to the deliverables in your letter
+### FASTA Processing Optimization
 
-| Required | Where it is |
-|---|---|
-| Source code | `geneweaver/` package |
-| Project documentation | `README.md`, this file |
-| Project report | Write from sections 1-5 of this file (intro, method, results, limitations); I can draft it |
-| Presentation (PPT) | Slides: problem -> CRISPR off-targets -> algorithm diagram -> results/benchmark -> demo -> limitations; I can build it |
-| Model evaluation results | `results/benchmark.md`, test output, recall 25/25 |
-| Final demonstration | Run `python -m geneweaver demo` and the `search` command live |
-| Periodic progress updates / version control | Use git commits (section 7) |
-| Originality | Write your own words in the report and be ready to explain every file |
+An earlier local benchmark compared the original FASTA processing approach with the optimized array-processing pipeline.
 
-## 9. Likely questions from your mentor
+- Previous median: 0.019339 seconds.
+- Optimized median: 0.009699 seconds.
 
-- **Why one-hot and matmul?** It turns "count matching letters for all pairs" into a
-  single dense matrix product, which GPUs run extremely fast, and avoids Python loops.
-- **Why filter by PAM first?** Cas9 needs the PAM, and it discards ~7/8 of positions cheaply.
-- **How do you handle the reverse strand?** Search the reverse complement and map the
-  coordinates back (`start = n - i - 20 + 1`).
-- **How do you know it's correct?** Tests compare against a brute-force implementation
-  on random genomes, and planted sites with known mismatches are all recovered.
-- **What happens without a GPU?** `backend.py` falls back to NumPy on CPU.
-- **What about `N` in the genome?** One-hot of `N` is all zeros, so it counts as a mismatch.
-- **Limitations?** No insertions/deletions (bulges); MIT score is an older model;
-  whole chromosome must fit in memory; GPU path not benchmarked on real hardware here.
-- **Possible improvements:** bulge support, CFD scoring, streaming huge chromosomes,
-  multi-GPU, a seed-index (FM-index) to prune candidates, a web/REST front end.
+These are historical local measurements.
+
+## 10. Running GeneWeaver
+
+Run commands from the project root.
+
+### Display Help
+
+`python -m geneweaver.cli --help`
+
+### Run the Demo
+
+`python -m geneweaver.cli demo --length 100000 --seed 42 --cpu`
+
+### Generate Synthetic Data
+
+`python -m geneweaver.cli generate-data --out-dir test_data --length 100000 --contigs 2 --guides 5 --seed 42`
+
+### Search the Generated Genome
+
+`python -m geneweaver.cli search --genome .\test_data\sample_genome.fa --guides .\test_data\sample_guides.txt --max-mismatches 4 --out .\test_data\search_results.csv --cpu`
+
+### Run the Test Suite
+
+For CUDA simulator tests:
+
+`$env:NUMBA_ENABLE_CUDASIM="1"`
+
+Then run:
+
+`python -m pytest -q`
+
+## 11. Limitations and Future Improvements
+
+Current limitations:
+
+- No insertion or deletion (bulge) support.
+- MIT scoring is an established but older scoring approach.
+- The experimental PAM proximity score is not biologically validated.
+- Real GPU performance was not tested on the development machine.
+- Large genome processing may require significant memory.
+- Dask overhead can outweigh its benefits for small workloads.
+
+Possible future improvements:
+
+- Support DNA and RNA bulges.
+- Add CFD scoring.
+- Improve streaming for large genomes.
+- Evaluate performance on real CUDA hardware.
+- Explore multi-GPU processing.
+- Introduce seed-based indexing to reduce candidate comparisons.
+- Develop a web interface or REST API.
+
+## 12. Important Review Questions
+
+**Why use one-hot encoding and matrix multiplication?**
+
+They allow many guide and candidate sequences to be compared together using efficient array operations instead of individual Python loops.
+
+**Why scan the PAM first?**
+
+Cas9 requires a compatible PAM. Filtering by PAM reduces unnecessary sequence comparisons.
+
+**How is the reverse strand handled?**
+
+The reverse complement is searched separately, and the resulting coordinates are mapped back to the original contig.
+
+**How do you validate the search engine?**
+
+The tests compare the optimized engine against a brute-force reference implementation. Synthetic validation also checks recovery of known planted sites.
+
+**What happens if a GPU is unavailable?**
+
+The backend automatically falls back to NumPy on the CPU.
+
+**What is the difference between the MIT score and PAM proximity score?**
+
+The MIT score uses position-dependent weights and mismatch distribution. The PAM proximity score is an additional experimental heuristic that applies penalties based on mismatch position.
+
+**Is the CUDA implementation tested on a real GPU?**
+
+No. The CUDA kernels were tested using Numba's CUDA simulator because compatible GPU hardware was unavailable.
+
+**Why was Dask slower in the local benchmark?**
+
+The benchmark workload was small, so worker startup and scheduling overhead exceeded the benefit of parallel processing.
+
+**What are the main limitations?**
+
+The current implementation does not support bulges, real GPU performance has not been measured, and the experimental PAM score requires further biological validation.
+
+## 13. Conclusion
+
+GeneWeaver combines sequence encoding, PAM scanning, matrix-based mismatch comparison, scoring, and optional compute acceleration into a CRISPR off-target search pipeline.
+
+The project demonstrates CPU-based search, optional GPU backend selection, standalone CUDA kernels, distributed processing, automated testing, synthetic validation, and benchmarking.
+
+The results establish the functionality tested in the current development environment while identifying areas that require further validation and optimization.

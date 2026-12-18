@@ -53,6 +53,25 @@ def test_mit_score_perfect_and_monotonic():
 def test_specificity():
     assert guide_specificity([]) == 100.0
     assert guide_specificity([100.0]) == 50.0
+@pytest.mark.parametrize("invalid_score", [
+    True,
+    False,
+    "50",
+    -1,
+    101,
+    float("nan"),
+    float("inf"),
+    float("-inf"),
+])
+def test_guide_specificity_rejects_invalid_scores(invalid_score):
+    with pytest.raises(ValueError):
+        guide_specificity([invalid_score])
+
+
+def test_guide_specificity_accepts_valid_scores():
+    assert guide_specificity([0]) == 100.0
+    assert guide_specificity([50]) == pytest.approx(66.67, abs=0.01)
+    assert guide_specificity([100]) == 50.0
 
 def test_pam_proximity_score_perfect_match():
     assert pam_proximity_score([]) == 100.0

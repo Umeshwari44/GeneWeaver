@@ -8,10 +8,9 @@ Mismatches near the PAM (the 3' end of the 20-nt guide, seed region) are tolerat
 much less than mismatches at the 5' end, so they get larger weights.
 """
 from __future__ import annotations
-
+import math
 from collections import Counter
 from typing import Dict, Iterable, List, Sequence
-
 # Position 1 = 5' end of guide ... position 20 = next to the PAM.
 MIT_WEIGHTS = [
     0.0, 0.0, 0.014, 0.0, 0.0, 0.395, 0.317, 0.0, 0.389, 0.079,
@@ -51,13 +50,23 @@ def mit_off_target_score(mm_positions: Sequence[int]) -> float:
 
     return 100.0 * prod * dist_factor / (n * n)
 
-
 def guide_specificity(off_target_scores: Iterable[float]) -> float:
     """Aggregate specificity in (0, 100]: 100 means no off-targets at all.
     `off_target_scores` must exclude the perfect-match (on-target) site(s)."""
-    return 10000.0 / (100.0 + sum(off_target_scores))
 
+    scores = list(off_target_scores)
 
+    for score in scores:
+        if (
+            isinstance(score, bool)
+            or not isinstance(score, (int, float))
+            or not math.isfinite(score)
+            or score < 0
+            or score > 100
+        ):
+            raise ValueError("Off-target scores must be finite numbers between 0 and 100.")
+
+    return 10000.0 / (100.0 + sum(scores))
 def summarize_guides(hits, guide_ids: List[str], max_mismatches: int) -> List[Dict]:
     """One summary row per guide: hit counts per mismatch level + specificity."""
     by_guide: Dict[str, list] = {g: [] for g in guide_ids}

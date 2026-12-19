@@ -261,3 +261,8 @@ def test_mit_off_target_score_invalid_high_position():
         mit_off_target_score([21])
 
 
+def test_mit_off_target_score_duplicate_positions():
+    with pytest.raises(ValueError):
+        mit_off_target_score([5, 5, 12])
+
+

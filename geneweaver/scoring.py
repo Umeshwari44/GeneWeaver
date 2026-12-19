@@ -34,6 +34,8 @@ def mit_off_target_score(mm_positions: Sequence[int]) -> float:
         raise ValueError(
             "Mismatch positions must be integers between 1 and 20."
         )
+    if len(set(mm_positions)) != len(mm_positions):
+        raise ValueError("Mismatch positions must be unique.")
 
     pos = sorted(p - 1 for p in mm_positions)
     prod = 1.0
